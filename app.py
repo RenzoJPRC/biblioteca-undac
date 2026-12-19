@@ -101,6 +101,12 @@ def requerir_login_admin():
     if not request.path.startswith("/admin"):
         return
 
+    # Receptor OAuth form_post: no autoriza ni canjea tokens. Su state de un solo
+    # uso se valida en almacenamiento cifrado; finalizar conserva este guard.
+    if (request.method == 'POST' and
+        request.endpoint == 'admin_asistente.callback_oauth_reportes'):
+        return
+
     # Permitir login sin sesión
     if request.path == "/admin/login":
         return
@@ -137,6 +143,7 @@ def requerir_login_admin():
         RUTAS_PERMITIDAS_SUPERVISOR = {
             "/admin",
             "/admin/",
+            "/admin/detalle",
             "/admin/login",
             "/admin/logout",
             "/admin/ml",
@@ -152,6 +159,7 @@ def requerir_login_admin():
             "/admin/api/dashboard_data",
             "/admin/reporte_rango",
             "/admin/exportar_ingresos_excel",
+            "/admin/exportar_ingresos_csv",
             "/admin/eventos",
             "/admin/buscar_eventos",
             "/admin/guardar_evento",
@@ -252,10 +260,20 @@ def log_admin_actions(response):
 
     # Consulta experimental estrictamente de lectura: no genera INSERT de auditoría.
     rutas_excluidas.append("/admin/api/ml/retorno-7-operativos")
+    # Sin auditoría SQL ni captura del cuerpo de autorización OAuth.
+    rutas_excluidas.append("/admin/api/asistente/reportes/oauth/callback")
 
+    # Este recorrido es de solo lectura incluso si un guard rechaza la solicitud.
+    payload_reporte = request.get_json(silent=True) if request.is_json else None
+    reporte_agregado_solo_lectura = (
+        request.endpoint == 'admin_asistente.preparar_reporte_agentes'
+        and isinstance(payload_reporte, dict) and payload_reporte.get('alcance') == 'agregado'
+        and not payload_reporte.get('accion')  # Envío/programación sí conservan auditoría administrativa.
+    )
     debe_auditar = (
         request.path.startswith("/admin")
         and request.method in metodos_auditar
+        and not reporte_agregado_solo_lectura
         and request.path not in rutas_excluidas
         and "admin_user" in session
     )

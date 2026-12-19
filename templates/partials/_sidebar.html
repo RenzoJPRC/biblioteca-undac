@@ -28,8 +28,8 @@
         <div>
             <p class="px-3 text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Control de Acceso</p>
             <div class="space-y-1">
-                <a href="/admin"
-                    class="flex items-center gap-3 px-3 py-2 rounded-lg transition-all {% if request.path == '/admin' %} bg-sky-600 text-white shadow-lg shadow-sky-900/20 {% else %} text-slate-400 hover:text-white hover:bg-slate-800 {% endif %}">
+                <a href="/admin/"
+                    class="flex items-center gap-3 px-3 py-2 rounded-lg transition-all {% if request.path in ('/admin', '/admin/', '/admin/detalle') %} bg-sky-600 text-white shadow-lg shadow-sky-900/20 {% else %} text-slate-400 hover:text-white hover:bg-slate-800 {% endif %}">
                     <i class="ph ph-chart-bar text-lg"></i>
                     <span class="text-sm font-medium">Panel de Control</span>
                 </a>

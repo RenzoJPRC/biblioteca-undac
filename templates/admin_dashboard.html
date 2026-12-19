@@ -1,49 +1,143 @@
 {% extends "layout_admin.html" %}
 
 {% block content %}
-<header class="h-16 bg-white border-b border-slate-200 flex items-center justify-between px-8 shrink-0">
-    <div class="flex flex-col">
-        <h2 class="text-lg font-bold text-slate-700">Resumen General</h2>
-        <span class="text-xs text-blue-500 font-bold uppercase tracking-wide">{{ filtro_label }}</span>
+{% set es_hoy = (not params_inicio and not params_fin) %}
+{% set hay_filtros = (params_inicio or params_fin or params_hora_inicio or params_hora_fin or (params_sede and params_sede != 'Todas') or (params_turno and params_turno != 'Todos') or (params_tipo_usuario and params_tipo_usuario != 'Todos')) %}
+
+<div id="nav-loading-bar" class="hidden fixed top-0 left-0 right-0 h-1 bg-blue-600 animate-pulse z-50"></div>
+
+<header class="bg-white border-b border-slate-200 px-6 lg:px-8 py-3 shrink-0 space-y-3">
+    <!-- Fila 1: Título, estado en vivo, atajos rápidos y exportaciones -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex items-center gap-3">
+            <div class="flex flex-col">
+                <div class="flex items-center gap-2.5">
+                    <h2 class="text-lg font-bold text-slate-800 leading-tight">Resumen General</h2>
+                    {% if es_hoy %}
+                    <span id="live-status-badge"
+                        class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        <span id="live-status-dot" class="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        <span id="live-status-text">En vivo</span>
+                    </span>
+                    {% else %}
+                    <span id="live-status-badge"
+                        class="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200">
+                        <i class="ph ph-clock-counter-clockwise text-xs"></i>
+                        <span id="live-status-text">Consulta histórica</span>
+                    </span>
+                    {% endif %}
+                </div>
+                <span class="text-xs text-blue-600 font-bold uppercase tracking-wide mt-0.5">{{ filtro_label }}</span>
+            </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <!-- Atajos rápidos de periodo -->
+            <div class="flex items-center bg-slate-100 rounded-lg p-0.5 text-[11px] font-bold">
+                <a href="/admin/"
+                    class="px-2.5 py-1.5 rounded-md transition-colors {% if es_hoy %}bg-white text-blue-600 shadow-sm{% else %}text-slate-500 hover:text-slate-700{% endif %}">
+                    Hoy
+                </a>
+                <button type="button" onclick="aplicarAtajoFecha('ayer')"
+                    class="px-2.5 py-1.5 rounded-md text-slate-500 hover:text-slate-700 hover:bg-white/70 transition-colors">
+                    Ayer
+                </button>
+                <button type="button" onclick="aplicarAtajoFecha('7d')"
+                    class="px-2.5 py-1.5 rounded-md text-slate-500 hover:text-slate-700 hover:bg-white/70 transition-colors">
+                    7 días
+                </button>
+                <button type="button" onclick="aplicarAtajoFecha('mes')"
+                    class="px-2.5 py-1.5 rounded-md text-slate-500 hover:text-slate-700 hover:bg-white/70 transition-colors">
+                    Este mes
+                </button>
+            </div>
+
+            <button type="button" onclick="exportarCSVConFiltros()" title="Descarga ligera en formato CSV"
+                class="flex items-center gap-1.5 bg-slate-700 text-white px-3 py-2 rounded-lg text-xs font-bold uppercase hover:bg-slate-600 transition-colors shadow-sm">
+                <i class="ph ph-file-csv text-base"></i> CSV
+            </button>
+            <button type="button" onclick="exportarExcelConFiltros()"
+                class="flex items-center gap-1.5 bg-emerald-600 text-white px-3 py-2 rounded-lg text-xs font-bold uppercase hover:bg-emerald-500 transition-colors shadow-sm">
+                <i class="ph ph-file-xls text-base"></i> Excel
+            </button>
+            <button type="button" onclick="imprimirPDFConFiltros()"
+                class="flex items-center gap-1.5 bg-rose-600 text-white px-3 py-2 rounded-lg text-xs font-bold uppercase hover:bg-rose-500 transition-colors shadow-sm">
+                <i class="ph ph-printer text-base"></i> Imprimir PDF
+            </button>
+        </div>
     </div>
 
-    <div class="flex gap-2">
-        <form id="filtro-form" method="GET" action="/admin/"
-            class="flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-lg px-2 mr-2">
-            <input type="date" name="inicio" value="{{ params_inicio }}"
-                class="bg-transparent border-none text-xs text-slate-600 focus:ring-0 outline-none cursor-pointer p-2"
-                required>
-            <span class="text-slate-300 mx-1">al</span>
-            <input type="date" name="fin" value="{{ params_fin }}"
-                class="bg-transparent border-none text-xs text-slate-600 focus:ring-0 outline-none cursor-pointer p-2"
-                required>
-                
-            <span class="text-slate-300 mx-1 border-l border-slate-200 pl-2">Hora:</span>
-            <input type="time" name="hora_inicio" value="{{ params_hora_inicio }}"
-                class="bg-transparent border-none text-xs text-slate-600 focus:ring-0 outline-none cursor-pointer p-1">
-            <span class="text-slate-300 mx-1">-</span>
-            <input type="time" name="hora_fin" value="{{ params_hora_fin }}"
-                class="bg-transparent border-none text-xs text-slate-600 focus:ring-0 outline-none cursor-pointer p-1">
+    <!-- Fila 2: Barra de filtros completa (Fecha, Hora, Sede, Turno, Perfil) -->
+    <form id="filtro-form" method="GET" action="/admin/"
+        class="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs">
+        <div class="flex items-center gap-1">
+            <i class="ph ph-calendar-blank text-slate-400"></i>
+            <input type="date" id="input-inicio" name="inicio" value="{{ params_inicio }}"
+                aria-label="Fecha inicio"
+                class="bg-transparent border-none text-xs text-slate-700 focus:ring-0 outline-none cursor-pointer py-1">
+            <span class="text-slate-400">al</span>
+            <input type="date" id="input-fin" name="fin" value="{{ params_fin }}"
+                aria-label="Fecha fin"
+                class="bg-transparent border-none text-xs text-slate-700 focus:ring-0 outline-none cursor-pointer py-1">
+        </div>
 
+        <div class="flex items-center gap-1 border-l border-slate-200 pl-2">
+            <span class="text-slate-400 font-semibold">Hora:</span>
+            <input type="time" name="hora_inicio" value="{{ params_hora_inicio }}"
+                aria-label="Hora inicio"
+                class="bg-transparent border-none text-xs text-slate-700 focus:ring-0 outline-none cursor-pointer py-1">
+            <span class="text-slate-400">-</span>
+            <input type="time" name="hora_fin" value="{{ params_hora_fin }}"
+                aria-label="Hora fin"
+                class="bg-transparent border-none text-xs text-slate-700 focus:ring-0 outline-none cursor-pointer py-1">
+        </div>
+
+        {% if session.get('admin_rol') != 'Supervisor' %}
+        <div class="flex items-center gap-1 border-l border-slate-200 pl-2">
+            <label for="select-sede" class="text-slate-400 font-semibold">Sede:</label>
+            <select id="select-sede" name="sede"
+                class="bg-white border border-slate-200 rounded-md text-xs text-slate-700 px-2 py-1 outline-none focus:border-blue-400 cursor-pointer">
+                {% for op in sedes_opciones %}
+                <option value="{{ op }}" {% if params_sede == op %}selected{% endif %}>{{ op }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
+
+        <div class="flex items-center gap-1 border-l border-slate-200 pl-2">
+            <label for="select-turno" class="text-slate-400 font-semibold">Turno:</label>
+            <select id="select-turno" name="turno"
+                class="bg-white border border-slate-200 rounded-md text-xs text-slate-700 px-2 py-1 outline-none focus:border-blue-400 cursor-pointer">
+                {% for op in turnos_opciones %}
+                <option value="{{ op }}" {% if params_turno == op %}selected{% endif %}>{{ op }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="flex items-center gap-1 border-l border-slate-200 pl-2">
+            <label for="select-tipo" class="text-slate-400 font-semibold">Perfil:</label>
+            <select id="select-tipo" name="tipo_usuario"
+                class="bg-white border border-slate-200 rounded-md text-xs text-slate-700 px-2 py-1 outline-none focus:border-blue-400 cursor-pointer">
+                {% for op in tipos_usuario_opciones %}
+                <option value="{{ op }}" {% if params_tipo_usuario == op %}selected{% endif %}>{{ op }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="flex items-center gap-1 ml-auto">
             <button type="submit"
-                class="text-blue-600 hover:text-blue-800 font-bold text-xs uppercase px-2 py-2 transition-colors">Filtrar</button>
-            {% if params_inicio or params_hora_inicio %}
-            <a href="/admin/" class="text-slate-400 hover:text-rose-500 px-2 py-2 transition-colors"
-                title="Limpiar Filtros">
-                <i class="ph ph-x"></i>
+                class="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs uppercase px-3 py-1.5 rounded-md transition-colors flex items-center gap-1">
+                <i class="ph ph-funnel text-sm"></i> Filtrar
+            </button>
+            {% if hay_filtros %}
+            <a href="/admin/"
+                class="text-slate-500 hover:text-rose-600 hover:bg-rose-50 px-2 py-1.5 rounded-md transition-colors text-xs font-bold flex items-center gap-1"
+                title="Limpiar todos los filtros">
+                <i class="ph ph-x"></i> Limpiar
             </a>
             {% endif %}
-        </form>
-
-        <button onclick="exportarExcelConFiltros()"
-            class="flex items-center gap-2 bg-emerald-600 text-white px-3 py-2 rounded-lg text-xs font-bold uppercase hover:bg-emerald-500 transition-colors">
-            <i class="ph ph-file-xls text-lg"></i> Excel
-        </button>
-        <button onclick="imprimirPDFConFiltros()"
-            class="flex items-center gap-2 bg-rose-600 text-white px-3 py-2 rounded-lg text-xs font-bold uppercase hover:bg-rose-500 transition-colors">
-            <i class="ph ph-printer text-lg"></i> Imprimir PDF
-        </button>
-    </div>
+        </div>
+    </form>
 </header>
 
 <div class="flex-1 overflow-y-auto p-6 space-y-6">
@@ -51,65 +145,100 @@
     <div class="grid grid-cols-1 md:grid-cols-5 gap-4">
         <div
             class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 col-span-2 flex justify-between items-center">
-            <div>
-                <p class="text-xs font-bold text-slate-400 uppercase">Total Ingresos</p>
-                <h3 class="text-3xl font-bold text-slate-800">{{ total_hoy }}</h3>
-            </div>
+            <button type="button" onclick="abrirDetalleDashboard({})"
+                class="text-left group focus:outline-none" title="Ver detalle completo de estos ingresos">
+                <p class="text-xs font-bold text-slate-400 uppercase flex items-center gap-1 group-hover:text-blue-600 transition-colors">
+                    Total Ingresos
+                    <i class="ph ph-arrow-up-right text-xs opacity-60 group-hover:opacity-100"></i>
+                </p>
+                <h3 id="stat-total-hoy" class="text-3xl font-bold text-slate-800 group-hover:text-blue-700 transition-colors mt-1">{{ total_hoy }}</h3>
+                <p id="stat-last-sync" class="text-[11px] text-slate-400 mt-2">
+                    {% if es_hoy %}Actualización automática cada 5 s{% else %}Vista filtrada por periodo{% endif %}
+                </p>
+            </button>
             <div class="flex flex-col gap-1 text-right">
-                <span class="text-[10px] font-bold text-sky-600 bg-sky-50 px-2 py-0.5 rounded-full inline-block">{{
-                    total_alumnos }} Alumnos</span>
-                <span
-                    class="text-[10px] font-bold text-emerald-600 bg-emerald-50 px-2 py-0.5 rounded-full inline-block">{{
-                    total_egresados }} Egresados</span>
-                <span
-                    class="text-[10px] font-bold text-orange-600 bg-orange-50 px-2 py-0.5 rounded-full inline-block">{{
-                    total_visitantes }} Externos</span>
-                <span
-                    class="text-[10px] font-bold text-purple-600 bg-purple-50 px-2 py-0.5 rounded-full inline-block">{{
-                    total_personal }} Trabajadores</span>
-                <span
-                    class="text-[10px] font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full inline-block">{{
-                    total_docentes }} Docentes</span>
+                <button type="button" onclick="abrirDetalleDashboard({tipo_usuario: 'Alumno'})" title="Ver detalle de Alumnos"
+                    id="stat-total-alumnos"
+                    class="text-[10px] font-bold text-sky-600 bg-sky-50 hover:bg-sky-100 px-2.5 py-0.5 rounded-full inline-block transition-colors cursor-pointer">{{
+                    total_alumnos }} Alumnos</button>
+                <button type="button" onclick="abrirDetalleDashboard({tipo_usuario: 'Egresado'})" title="Ver detalle de Egresados"
+                    id="stat-total-egresados"
+                    class="text-[10px] font-bold text-emerald-600 bg-emerald-50 hover:bg-emerald-100 px-2.5 py-0.5 rounded-full inline-block transition-colors cursor-pointer">{{
+                    total_egresados }} Egresados</button>
+                <button type="button" onclick="abrirDetalleDashboard({tipo_usuario: 'Visitante'})" title="Ver detalle de Externos"
+                    id="stat-total-visitantes"
+                    class="text-[10px] font-bold text-orange-600 bg-orange-50 hover:bg-orange-100 px-2.5 py-0.5 rounded-full inline-block transition-colors cursor-pointer">{{
+                    total_visitantes }} Externos</button>
+                <button type="button" onclick="abrirDetalleDashboard({tipo_usuario: 'Administrativo'})" title="Ver detalle de Trabajadores"
+                    id="stat-total-personal"
+                    class="text-[10px] font-bold text-purple-600 bg-purple-50 hover:bg-purple-100 px-2.5 py-0.5 rounded-full inline-block transition-colors cursor-pointer">{{
+                    total_personal }} Trabajadores</button>
+                <button type="button" onclick="abrirDetalleDashboard({tipo_usuario: 'Docente'})" title="Ver detalle de Docentes"
+                    id="stat-total-docentes"
+                    class="text-[10px] font-bold text-indigo-600 bg-indigo-50 hover:bg-indigo-100 px-2.5 py-0.5 rounded-full inline-block transition-colors cursor-pointer">{{
+                    total_docentes }} Docentes</button>
             </div>
         </div>
-        <!-- Pestañas de Afluencia Multi-Sala (Drill-Down) -->
+
+        <!-- Pestañas de Afluencia Multi-Sala (Drill-Down Central) -->
         {% if session.get('admin_rol') == 'SuperAdmin' or session.get('admin_sede') == 'Central' %}
+        {% set p1_cnt = pisos.get(1, 0) | default(0) | int %}
+        {% set p2_cnt = pisos.get(2, 0) | default(0) | int %}
+        {% set p3_cnt = pisos.get(3, 0) | default(0) | int %}
+        {% if p1_cnt > 0 %}{% set piso_inicial = 1 %}
+        {% elif p2_cnt > 0 %}{% set piso_inicial = 2 %}
+        {% elif p3_cnt > 0 %}{% set piso_inicial = 3 %}
+        {% else %}{% set piso_inicial = 1 %}{% endif %}
         <div class="col-span-3 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden flex flex-col">
             <div class="px-5 py-3 border-b border-slate-100 flex justify-between items-center bg-slate-50">
-                <h3 class="text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5"><i
-                        class="ph-fill ph-buildings text-lg text-sky-500"></i> Afluencia por Pisos y Salas</h3>
+                <h3 class="text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5">
+                    <i class="ph-fill ph-buildings text-lg text-sky-500"></i> Afluencia por Pisos y Salas (Sede Central)
+                </h3>
             </div>
 
             <div class="p-5 flex-1 flex flex-col">
-                <div class="flex gap-2 mb-4 border-b border-slate-100 pb-2">
-                    {% for i in range(1, 4) %}
-                    <button onclick="mostrarPisoDash('Piso{{ i }}', this)"
-                        class="tab-piso-btn {% if loop.first %}active text-sky-600 border-b-2 border-sky-600{% else %}text-slate-400 hover:text-slate-600{% endif %} px-4 py-1.5 text-sm font-bold uppercase transition-all">
-                        Piso {{ i }} <span
-                            class="bg-slate-100 text-slate-500 text-[10px] px-1.5 rounded-full ml-1 font-mono">{{
-                            pisos.get(i, 0) | default(0) }}</span>
+                <div class="flex items-center justify-between gap-2 mb-4 border-b border-slate-100 pb-2">
+                    <div class="flex gap-2">
+                        {% for i in range(1, 4) %}
+                        <button type="button" onclick="mostrarPisoDash('Piso{{ i }}', this, {{ i }})"
+                            class="tab-piso-btn {% if i == piso_inicial %}active text-sky-600 border-b-2 border-sky-600{% else %}text-slate-400 hover:text-slate-600{% endif %} px-4 py-1.5 text-sm font-bold uppercase transition-all">
+                            Piso {{ i }} <span id="piso-count-{{ i }}"
+                                class="bg-slate-100 text-slate-500 text-[10px] px-1.5 rounded-full ml-1 font-mono">{{
+                                pisos.get(i, 0) | default(0) }}</span>
+                        </button>
+                        {% endfor %}
+                    </div>
+                    <button type="button" id="btn-detalle-piso-activo" onclick="abrirDetallePisoActivo()"
+                        class="text-[11px] font-bold text-sky-600 hover:text-sky-800 hover:bg-sky-50 px-2.5 py-1 rounded-md transition-colors flex items-center gap-1">
+                        Ver detalle Piso <span id="lbl-piso-activo">{{ piso_inicial }}</span>
+                        <i class="ph ph-arrow-right text-xs"></i>
                     </button>
-                    {% endfor %}
                 </div>
 
                 <div class="flex-1 relative pb-2">
                     {% for i in range(1, 4) %}
                     <div id="dashPiso{{ i }}-content"
-                        class="tab-piso-content {% if not loop.first %}hidden{% endif %} animate-fade-in-up w-full h-full">
-                        <div class="grid grid-cols-2 md:grid-cols-3 gap-3">
+                        class="tab-piso-content {% if i != piso_inicial %}hidden{% endif %} animate-fade-in-up w-full h-full">
+                        <div id="salas-grid-{{ i }}" class="grid grid-cols-2 md:grid-cols-3 gap-3">
                             {% set salas_del_piso = salas.get(i|string, {}) %}
                             {% if salas_del_piso %}
                             {% for nombre, cant in salas_del_piso.items() %}
-                            <div
-                                class="bg-sky-50/40 p-3 rounded-lg border border-sky-100 flex flex-col justify-between">
-                                <p class="text-[10px] font-bold text-sky-600 uppercase mb-1 leading-tight">{{ nombre }}
-                                </p>
-                                <h3 class="text-2xl font-black text-slate-700">{{ cant }}</h3>
-                            </div>
+                            {% set sid = salas_ids.get(nombre, '') %}
+                            <button type="button"
+                                onclick="abrirDetalleDashboard({sede: 'Central', piso: '{{ i }}', sala_id: '{{ sid }}'})"
+                                title="Ver detalle completo de {{ nombre }}"
+                                class="group text-left bg-sky-50/40 hover:bg-sky-50 hover:border-sky-300 hover:shadow-sm p-3 rounded-lg border border-sky-100 flex flex-col justify-between transition-all cursor-pointer">
+                                <div class="flex items-start justify-between gap-1 w-full mb-1">
+                                    <p class="text-[10px] font-bold text-sky-600 uppercase leading-tight">{{ nombre }}</p>
+                                    <i class="ph ph-arrow-up-right text-xs text-sky-400 group-hover:text-sky-600 shrink-0"></i>
+                                </div>
+                                <h3 class="text-2xl font-black text-slate-700 group-hover:text-sky-800">{{ cant }}</h3>
+                            </button>
                             {% endfor %}
                             {% else %}
-                            <div class="col-span-full py-2 text-center text-slate-400">
-                                <p class="text-xs">No hay actividad registrada en Salas de este piso.</p>
+                            <div class="col-span-full py-4 text-center text-slate-400 flex flex-col items-center gap-1">
+                                <i class="ph ph-door-open text-2xl text-slate-300"></i>
+                                <p class="text-xs">No hay actividad registrada en Salas de este piso para el filtro actual.</p>
                             </div>
                             {% endif %}
                         </div>
@@ -121,119 +250,239 @@
         {% endif %}
     </div>
 
-
-
     <!-- SECCIÓN FILIALES -->
+    {% if session.get('admin_rol') != 'Supervisor' %}
+    {% set lista_filiales = ['La Merced', 'Oxapampa', 'Paucartambo', 'Yanahuanca', 'Tarma'] %}
+    {% elif session.get('admin_sede') != 'Central' %}
+    {% set lista_filiales = [session.get('admin_sede')] %}
+    {% else %}
+    {% set lista_filiales = [] %}
+    {% endif %}
+
+    {% if lista_filiales %}
     <div class="flex items-center gap-2 mt-2 -mb-2">
         <i class="ph-fill ph-map-pin text-emerald-500 text-xl"></i>
         <h3 class="text-sm font-bold text-slate-700">Afluencia en Filiales</h3>
     </div>
 
     <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
-        {% if session.get('admin_rol') == 'SuperAdmin' %}
-        {% set lista_filiales = ['La Merced', 'Oxapampa', 'Paucartambo', 'Yanahuanca', 'Tarma'] %}
-        {% elif session.get('admin_sede') != 'Central' %}
-        {% set lista_filiales = [session.get('admin_sede')] %}
-        {% else %}
-        {% set lista_filiales = [] %}
-        {% endif %}
-
         {% for filial in lista_filiales %}
-        <div
-            class="bg-emerald-50/30 p-4 rounded-xl shadow-sm border border-emerald-100 flex justify-between items-center hover:bg-emerald-50/60 transition-colors">
+        <button type="button" onclick="abrirDetalleDashboard({sede: '{{ filial }}'})"
+            title="Ver detalle completo de la filial {{ filial }}"
+            class="group text-left bg-emerald-50/30 p-4 rounded-xl shadow-sm border border-emerald-100 flex justify-between items-center hover:bg-emerald-50 hover:border-emerald-300 hover:shadow transition-all cursor-pointer">
             <div class="w-full">
-                <p class="text-xs font-bold text-emerald-600 uppercase w-full truncate" title="{{ filial }}">{{ filial
-                    }}</p>
-                <h3 class="text-2xl font-bold text-emerald-800 mt-1">{{ sedes.get(filial, 0) | default(0) }}</h3>
+                <div class="flex items-center justify-between gap-1">
+                    <p class="text-xs font-bold text-emerald-600 uppercase truncate" title="{{ filial }}">{{ filial }}</p>
+                    <i class="ph ph-arrow-up-right text-xs text-emerald-400 group-hover:text-emerald-700 shrink-0"></i>
+                </div>
+                <h3 data-filial-count="{{ filial }}" class="text-2xl font-bold text-emerald-800 mt-1">{{
+                    sedes.get(filial, 0) | default(0) }}</h3>
             </div>
-        </div>
+        </button>
         {% endfor %}
     </div>
+    {% endif %}
 
-    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 h-80">
-            <h3 class="text-sm font-bold text-slate-700 mb-4">Afluencia por Hora</h3>
-            <div class="relative h-64 w-full">
-                <canvas id="chartHoras"></canvas>
+    <!-- FILA SIMÉTRICA: PARTICIPACIÓN POR SEDE + DISTRIBUCIÓN POR TURNO -->
+    <div class="grid grid-cols-1 {% if session.get('admin_rol') != 'Supervisor' %}lg:grid-cols-2{% endif %} gap-6">
+        {% if session.get('admin_rol') != 'Supervisor' %}
+        <div id="card-comparativo-sedes" class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col justify-between">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5">
+                    <i class="ph-fill ph-chart-bar-horizontal text-blue-600 text-base"></i> Participación por Sede
+                </h3>
+                <span class="text-[11px] text-slate-400">Clic para ver detalle</span>
+            </div>
+            <div id="comparativo-sedes-list" class="space-y-2.5 flex-1">
+                {% if sedes_comparativo %}
+                {% for item in sedes_comparativo %}
+                <button type="button" onclick="abrirDetalleDashboard({sede: '{{ item.sede }}'})"
+                    class="w-full text-left group cursor-pointer focus:outline-none">
+                    <div class="flex items-center justify-between text-xs mb-1">
+                        <span class="font-bold text-slate-700 group-hover:text-blue-600 transition-colors">{{ item.sede }}</span>
+                        <span class="font-mono text-slate-600"><strong>{{ item.cantidad }}</strong> <span class="text-slate-400">({{ item.pct }}%)</span></span>
+                    </div>
+                    <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden">
+                        <div style="width: {{ item.pct }}%"
+                            class="h-full rounded-full transition-all {% if item.sede == 'Central' %}bg-blue-600{% else %}bg-emerald-500{% endif %}"></div>
+                    </div>
+                </button>
+                {% endfor %}
+                {% else %}
+                <p class="text-xs text-slate-400 text-center py-4">Sin actividad comparativa entre sedes para el filtro actual.</p>
+                {% endif %}
             </div>
         </div>
-        <div class="bg-white p-6 rounded-xl shadow-sm border border-slate-200 h-80">
-            <h3 class="text-sm font-bold text-slate-700 mb-4">Top Orígenes</h3>
-            <div class="relative h-64 w-full">
-                <canvas id="chartEscuelas"></canvas>
+        {% endif %}
+
+        <!-- Distribución por Turno (Mañana / Tarde / Otro) -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col justify-between">
+            <div class="flex items-center justify-between mb-3">
+                <h3 class="text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5">
+                    <i class="ph-fill ph-sun-horizon text-amber-500 text-base"></i> Distribución por Turno
+                </h3>
+                <span class="text-[11px] text-slate-400">Clic en un turno para filtrar</span>
+            </div>
+            <div class="w-full h-3 rounded-full bg-slate-100 overflow-hidden flex mb-3">
+                <div id="bar-turno-manana" style="width: {{ turnos_pct.get('Mañana', 0) }}%" class="bg-amber-400 transition-all" title="Mañana"></div>
+                <div id="bar-turno-tarde" style="width: {{ turnos_pct.get('Tarde', 0) }}%" class="bg-blue-600 transition-all" title="Tarde"></div>
+                <div id="bar-turno-otro" style="width: {{ turnos_pct.get('Otro', 0) }}%" class="bg-slate-400 transition-all" title="Otro"></div>
+            </div>
+            <div class="grid grid-cols-3 gap-2.5 text-xs">
+                <button type="button" onclick="abrirDetalleDashboard({turno: 'Mañana'})"
+                    class="text-left bg-amber-50/60 hover:bg-amber-100/70 border border-amber-100 rounded-lg px-3 py-2.5 transition-colors cursor-pointer">
+                    <p class="text-[10px] font-bold text-amber-700 uppercase">Mañana</p>
+                    <p class="text-lg font-black text-slate-800 mt-0.5">
+                        <span id="stat-turno-manana">{{ turnos.get('Mañana', 0) }}</span>
+                        <span id="stat-turno-manana-pct" class="text-[11px] font-semibold text-slate-400">({{ turnos_pct.get('Mañana', 0) }}%)</span>
+                    </p>
+                </button>
+                <button type="button" onclick="abrirDetalleDashboard({turno: 'Tarde'})"
+                    class="text-left bg-blue-50/60 hover:bg-blue-100/70 border border-blue-100 rounded-lg px-3 py-2.5 transition-colors cursor-pointer">
+                    <p class="text-[10px] font-bold text-blue-700 uppercase">Tarde</p>
+                    <p class="text-lg font-black text-slate-800 mt-0.5">
+                        <span id="stat-turno-tarde">{{ turnos.get('Tarde', 0) }}</span>
+                        <span id="stat-turno-tarde-pct" class="text-[11px] font-semibold text-slate-400">({{ turnos_pct.get('Tarde', 0) }}%)</span>
+                    </p>
+                </button>
+                <button type="button" onclick="abrirDetalleDashboard({turno: 'Otro'})"
+                    class="text-left bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg px-3 py-2.5 transition-colors cursor-pointer">
+                    <p class="text-[10px] font-bold text-slate-500 uppercase">Otro</p>
+                    <p class="text-lg font-black text-slate-800 mt-0.5">
+                        <span id="stat-turno-otro">{{ turnos.get('Otro', 0) }}</span>
+                        <span id="stat-turno-otro-pct" class="text-[11px] font-semibold text-slate-400">({{ turnos_pct.get('Otro', 0) }}%)</span>
+                    </p>
+                </button>
             </div>
         </div>
     </div>
 
-    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
-        <div class="px-6 py-4 border-b border-slate-100 flex justify-between items-center">
-            <h3 class="font-bold text-slate-700">Últimos Accesos</h3>
-            <div class="flex gap-2">
-                <button onclick="filtrarUltimos('Todos', this)"
-                    class="tab-btn active bg-slate-800 text-white px-3 py-1 rounded-md text-xs font-bold uppercase transition-colors">Todos</button>
-                <button onclick="filtrarUltimos('Central', this)"
-                    class="tab-btn text-slate-500 hover:bg-slate-100 px-3 py-1 rounded-md text-xs font-bold uppercase transition-colors">Sede
-                    Central</button>
-                <button onclick="filtrarUltimos('Filiales', this)"
-                    class="tab-btn text-slate-500 hover:bg-slate-100 px-3 py-1 rounded-md text-xs font-bold uppercase transition-colors">Filiales</button>
+    <!-- GRÁFICOS PRINCIPALES (ALTURA FIJA Y CONTENIDA SIN DESBORDES) -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col overflow-hidden">
+            <h3 class="text-sm font-bold text-slate-700 mb-3 shrink-0">Afluencia por Hora</h3>
+            <div class="relative h-60 w-full overflow-hidden">
+                <canvas id="chartHoras" class="{% if not data_horas %}hidden{% endif %}"></canvas>
+                <div id="empty-chart-horas"
+                    class="{% if data_horas %}hidden{% endif %} absolute inset-0 flex flex-col items-center justify-center text-center text-slate-400 bg-slate-50/70 rounded-lg border border-dashed border-slate-200 p-4">
+                    <i class="ph ph-chart-line text-3xl text-slate-300 mb-2"></i>
+                    <p class="text-xs font-semibold text-slate-500">Sin ingresos registrados por hora</p>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Selecciona otro rango de fechas o espera nuevos ingresos hoy.</p>
+                </div>
             </div>
         </div>
-        <table class="w-full text-left">
-            <thead class="bg-slate-50 text-xs uppercase text-slate-400 font-bold">
-                <tr>
-                    <th class="px-6 py-3">Hora</th>
-                    <th class="px-6 py-3">Nombre</th>
-                    <th class="px-6 py-3">Origen</th>
-                    <th class="px-6 py-3 text-center">Ubicación</th>
-                </tr>
-            </thead>
-            <tbody class="divide-y divide-slate-100 text-sm" id="tbody-ultimos">
-                {% for reg in ultimos %}
-                <tr data-sede="{{ reg[6] or 'Central' }}">
-                    <td class="px-6 py-3 text-slate-500">
-                        <span class="block text-xs font-bold text-slate-400 mb-0.5">{{ reg[5] }}</span>
-                        <span class="font-mono text-[13px]">{{ reg[2] }}</span>
-                    </td>
-                    <td class="px-6 py-3 font-medium">{{ reg[0] }}
-                        {% if reg[4] == 'Visitante' %}<span
-                            class="text-[10px] bg-orange-100 text-orange-700 font-bold px-1 rounded ml-1">EXT</span>{%
-                        endif %}
-                        {% if reg[4] == 'Administrativo' %}<span
-                            class="text-[10px] bg-purple-100 text-purple-700 font-bold px-1 rounded ml-1">ADM</span>{%
-                        endif %}
-                        {% if reg[4] == 'Docente' %}<span
-                            class="text-[10px] bg-indigo-100 text-indigo-700 font-bold px-1 rounded ml-1">DOC</span>{%
-                        endif %}
-                        {% if reg[4] == 'Alumno' %}<span
-                            class="text-[10px] bg-sky-100 text-sky-700 font-bold px-1 rounded ml-1">ALU</span>{% endif
-                        %}
-                        {% if reg[4] == 'Egresado' %}<span
-                            class="text-[10px] bg-emerald-100 text-emerald-700 font-bold px-1 rounded ml-1">EGR</span>{%
-                        endif %}
-                    </td>
-                    <td class="px-6 py-3 text-slate-500">{{ reg[3] }}</td>
-                    <td class="px-6 py-3 text-center font-medium text-slate-600">
-                        {% if reg[6] == 'Central' or not reg[6] %}
-                        {% if reg[7] %}
-                        <div class="flex flex-col items-center gap-1">
-                            <span class="text-slate-400 font-medium text-xs">Piso {{ reg[1] }}</span>
+
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col overflow-hidden">
+            <h3 class="text-sm font-bold text-slate-700 mb-3 shrink-0">Top Orígenes</h3>
+            <div class="relative h-60 w-full overflow-hidden">
+                <canvas id="chartEscuelas" class="{% if not data_escuelas %}hidden{% endif %}"></canvas>
+                <div id="empty-chart-escuelas"
+                    class="{% if data_escuelas %}hidden{% endif %} absolute inset-0 flex flex-col items-center justify-center text-center text-slate-400 bg-slate-50/70 rounded-lg border border-dashed border-slate-200 p-4">
+                    <i class="ph ph-chart-donut text-3xl text-slate-300 mb-2"></i>
+                    <p class="text-xs font-semibold text-slate-500">Sin distribución de orígenes para mostrar</p>
+                    <p class="text-[11px] text-slate-400 mt-0.5">Aparecerán aquí las principales escuelas, facultades y oficinas.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- EVOLUCIÓN DIARIA (AUTOMÁTICA EN RANGOS MULTI-DÍA: 7 DÍAS / MES / RANGO) -->
+    {% if data_dias %}
+    <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col overflow-hidden">
+        <div class="flex items-center justify-between mb-3 shrink-0">
+            <h3 class="text-sm font-bold text-slate-700 flex items-center gap-1.5">
+                <i class="ph-fill ph-calendar-dots text-blue-500 text-base"></i> Evolución Diaria de Ingresos
+            </h3>
+            <span class="text-[11px] text-slate-400">{{ labels_dias | length }} día(s) con actividad</span>
+        </div>
+        <div class="relative h-56 w-full overflow-hidden">
+            <canvas id="chartDias"></canvas>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- TABLA ÚLTIMOS ACCESOS -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-100 flex flex-wrap justify-between items-center gap-2">
+            <h3 class="font-bold text-slate-700">Últimos Accesos</h3>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" onclick="filtrarUltimos('Todos', this)"
+                    class="tab-btn active bg-slate-800 text-white px-3 py-1 rounded-md text-xs font-bold uppercase transition-colors">Todos</button>
+                <button type="button" onclick="filtrarUltimos('Central', this)"
+                    class="tab-btn text-slate-500 hover:bg-slate-100 px-3 py-1 rounded-md text-xs font-bold uppercase transition-colors">Sede Central</button>
+                <button type="button" onclick="filtrarUltimos('Filiales', this)"
+                    class="tab-btn text-slate-500 hover:bg-slate-100 px-3 py-1 rounded-md text-xs font-bold uppercase transition-colors">Filiales</button>
+                <button type="button" onclick="abrirDetalleDashboard({})"
+                    class="text-xs font-bold text-blue-600 hover:text-blue-800 hover:bg-blue-50 px-2.5 py-1 rounded-md transition-colors flex items-center gap-1 ml-1 border-l border-slate-200 pl-3">
+                    Ver todos los accesos <i class="ph ph-arrow-right text-xs"></i>
+                </button>
+            </div>
+        </div>
+        <div class="overflow-x-auto">
+            <table class="w-full text-left">
+                <thead class="bg-slate-50 text-xs uppercase text-slate-400 font-bold">
+                    <tr>
+                        <th class="px-6 py-3">Hora</th>
+                        <th class="px-6 py-3">Nombre</th>
+                        <th class="px-6 py-3">Origen</th>
+                        <th class="px-6 py-3 text-center">Ubicación</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-sm" id="tbody-ultimos">
+                    {% if ultimos %}
+                    {% for reg in ultimos %}
+                    <tr data-sede="{{ reg[6] or 'Central' }}">
+                        <td class="px-6 py-3 text-slate-500">
+                            <span class="block text-xs font-bold text-slate-400 mb-0.5">{{ reg[5] }}</span>
+                            <span class="font-mono text-[13px]">{{ reg[2] }}</span>
+                        </td>
+                        <td class="px-6 py-3 font-medium">{{ reg[0] }}
+                            {% if reg[4] == 'Visitante' %}<span
+                                class="text-[10px] bg-orange-100 text-orange-700 font-bold px-1 rounded ml-1">EXT</span>{% endif %}
+                            {% if reg[4] == 'Administrativo' %}<span
+                                class="text-[10px] bg-purple-100 text-purple-700 font-bold px-1 rounded ml-1">ADM</span>{% endif %}
+                            {% if reg[4] == 'Docente' %}<span
+                                class="text-[10px] bg-indigo-100 text-indigo-700 font-bold px-1 rounded ml-1">DOC</span>{% endif %}
+                            {% if reg[4] == 'Alumno' %}<span
+                                class="text-[10px] bg-sky-100 text-sky-700 font-bold px-1 rounded ml-1">ALU</span>{% endif %}
+                            {% if reg[4] == 'Egresado' %}<span
+                                class="text-[10px] bg-emerald-100 text-emerald-700 font-bold px-1 rounded ml-1">EGR</span>{% endif %}
+                        </td>
+                        <td class="px-6 py-3 text-slate-500">{{ reg[3] }}</td>
+                        <td class="px-6 py-3 text-center font-medium text-slate-600">
+                            {% if reg[6] == 'Central' or not reg[6] %}
+                            {% if reg[7] %}
+                            <div class="flex flex-col items-center gap-1">
+                                <span class="text-slate-400 font-medium text-xs">Piso {{ reg[1] }}</span>
+                                <span
+                                    class="text-[10px] bg-sky-100 text-sky-700 font-bold px-2 py-1.5 rounded-md shadow-sm border border-sky-200/50 uppercase">{{
+                                    reg[7] }}</span>
+                            </div>
+                            {% else %}
+                            <span class="text-slate-500 font-medium">Piso {{ reg[1] }}</span>
+                            {% endif %}
+                            {% else %}
                             <span
-                                class="text-[10px] bg-sky-100 text-sky-700 font-bold px-2 py-1.5 rounded-md shadow-sm border border-sky-200/50 uppercase">{{
-                                reg[7] }}</span>
-                        </div>
-                        {% else %}
-                        <span class="text-slate-500 font-medium">Piso {{ reg[1] }}</span>
-                        {% endif %}
-                        {% else %}
-                        <span
-                            class="text-[10px] bg-emerald-100 text-emerald-700 font-bold px-2 py-1 rounded truncate inline-block max-w-[100px] uppercase">{{
-                            reg[6] }}</span>
-                        {% endif %}
-                    </td>
-                </tr>
-                {% endfor %}
-            </tbody>
-        </table>
+                                class="text-[10px] bg-emerald-100 text-emerald-700 font-bold px-2 py-1 rounded truncate inline-block max-w-[100px] uppercase">{{
+                                reg[6] }}</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% else %}
+                    <tr id="row-ultimos-vacio">
+                        <td colspan="4" class="px-6 py-10 text-center text-slate-400">
+                            <div class="flex flex-col items-center gap-1.5">
+                                <i class="ph ph-users-three text-3xl text-slate-300"></i>
+                                <p class="text-xs font-semibold text-slate-500">No hay accesos registrados para los filtros seleccionados.</p>
+                                <p class="text-[11px] text-slate-400">Prueba con el atajo "7 días" o "Este mes" para revisar actividad reciente.</p>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
     </div>
 </div>
 
@@ -244,22 +493,38 @@
 <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
 <script>
     document.addEventListener("DOMContentLoaded", function () {
-        // DATOS DE FLASK
         const labelsHoras = {{ labels_horas | tojson | safe }};
         const dataHoras = {{ data_horas | tojson | safe }};
         const labelsOrigenes = {{ labels_escuelas | tojson | safe }};
         const dataOrigenes = {{ data_escuelas | tojson | safe }};
+        const labelsDias = {{ labels_dias | tojson | safe }};
+        const dataDias = {{ data_dias | tojson | safe }};
 
-        // INICIALIZACIÓN DE MÓDULOS DE DASHBOARD.JS
-        inicializarGraficos(labelsHoras, dataHoras, labelsOrigenes, dataOrigenes);
+        inicializarGraficos(labelsHoras, dataHoras, labelsOrigenes, dataOrigenes, labelsDias, dataDias);
         inicializarFormularioRangoFechas();
 
-        // AUTO-REFRESH SÓLO EN "DATOS DE HOY"
         const isToday = "{{ 'true' if not params_inicio and not params_fin else 'false' }}";
-        inicializarAutoRefresh(isToday);
+        const liveQuery = construirQueryFiltrosLive();
+        inicializarAutoRefresh(isToday, liveQuery);
+
+        document.querySelectorAll('#admin-sidebar a').forEach(a => {
+            a.addEventListener('click', () => {
+                cerrarStreamDashboard();
+                mostrarBarraCarga();
+            });
+        });
     });
 
-    function mostrarPisoDash(pisoId, btnEl) {
+    function mostrarBarraCarga() {
+        setTimeout(() => {
+            const bar = document.getElementById('nav-loading-bar');
+            if (bar) bar.classList.remove('hidden');
+        }, 180);
+    }
+
+    let pisoActivoActual = Number((document.getElementById('lbl-piso-activo') || {}).innerText || 1);
+
+    function mostrarPisoDash(pisoId, btnEl, pisoNum) {
         document.querySelectorAll('.tab-piso-content').forEach(el => el.classList.add('hidden'));
         document.getElementById('dash' + pisoId + '-content').classList.remove('hidden');
 
@@ -269,6 +534,83 @@
         });
         btnEl.classList.remove('text-slate-400');
         btnEl.classList.add('active', 'text-sky-600', 'border-b-2', 'border-sky-600');
+
+        if (pisoNum) {
+            pisoActivoActual = pisoNum;
+            const lbl = document.getElementById('lbl-piso-activo');
+            if (lbl) lbl.innerText = String(pisoNum);
+        }
+    }
+
+    function abrirDetallePisoActivo() {
+        abrirDetalleDashboard({ sede: 'Central', piso: String(pisoActivoActual) });
+    }
+
+    function abrirDetalleDashboard(extraParams) {
+        const form = document.getElementById('filtro-form');
+        const qs = new URLSearchParams();
+        if (form) {
+            const fd = new FormData(form);
+            ['inicio', 'fin', 'hora_inicio', 'hora_fin', 'sede', 'turno', 'tipo_usuario'].forEach(k => {
+                const v = (fd.get(k) || '').trim();
+                if (v && v !== 'Todas' && v !== 'Todos') qs.set(k, v);
+            });
+        }
+        Object.entries(extraParams || {}).forEach(([k, v]) => {
+            if (v === '' || v === null || v === undefined) {
+                qs.delete(k);
+            } else {
+                qs.set(k, String(v));
+            }
+        });
+        cerrarStreamDashboard();
+        mostrarBarraCarga();
+        window.location.href = '/admin/detalle' + (qs.toString() ? '?' + qs.toString() : '');
+    }
+
+    function exportarCSVConFiltros() {
+        const form = document.getElementById('filtro-form');
+        const urlParams = new URLSearchParams(new FormData(form));
+        window.location.href = "/admin/exportar_ingresos_csv?" + urlParams.toString();
+    }
+
+    function construirQueryFiltrosLive() {
+        const form = document.getElementById('filtro-form');
+        if (!form) return '';
+        const fd = new FormData(form);
+        const qs = new URLSearchParams();
+        ['hora_inicio', 'hora_fin', 'sede', 'turno', 'tipo_usuario'].forEach(k => {
+            const v = (fd.get(k) || '').trim();
+            if (v && v !== 'Todas' && v !== 'Todos') qs.set(k, v);
+        });
+        const str = qs.toString();
+        return str ? '?' + str : '';
+    }
+
+    function aplicarAtajoFecha(tipo) {
+        const hoy = new Date();
+        const pad = n => String(n).padStart(2, '0');
+        const fmt = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
+        let ini = new Date(hoy);
+        let fin = new Date(hoy);
+
+        if (tipo === 'ayer') {
+            ini.setDate(hoy.getDate() - 1);
+            fin.setDate(hoy.getDate() - 1);
+        } else if (tipo === '7d') {
+            ini.setDate(hoy.getDate() - 6);
+        } else if (tipo === 'mes') {
+            ini = new Date(hoy.getFullYear(), hoy.getMonth(), 1);
+        }
+
+        const inpIni = document.getElementById('input-inicio');
+        const inpFin = document.getElementById('input-fin');
+        if (inpIni && inpFin) {
+            inpIni.value = fmt(ini);
+            inpFin.value = fmt(fin);
+            document.getElementById('filtro-form').submit();
+        }
     }
 
     function exportarExcelConFiltros() {

@@ -1,0 +1,571 @@
+{% extends "layout_admin.html" %}
+
+{% block content %}
+{% set total = detalle.get('total', 0) %}
+{% set unicos = detalle.get('usuarios_unicos', 0) %}
+{% set reingresos = detalle.get('reingresos', 0) %}
+{% set promedio = detalle.get('promedio_por_usuario', 0) %}
+{% set perfiles = detalle.get('perfiles', {}) %}
+{% set turnos = detalle.get('turnos', {}) %}
+{% set turnos_pct = detalle.get('turnos_pct', {}) %}
+{% set comp = detalle.get('comparativo', {}) %}
+{% set pico = detalle.get('hora_pico') %}
+{% set salas_desglose = detalle.get('salas_desglose', []) %}
+{% set registros = detalle.get('registros', []) %}
+{% set page = detalle.get('page', 1) %}
+{% set total_pages = detalle.get('total_pages', 1) %}
+{% set total_filtrado = detalle.get('total_filtrado', 0) %}
+{% set labels_dias = detalle.get('chart_dias_labels', []) %}
+{% set data_dias = detalle.get('chart_dias_values', []) %}
+
+<div id="nav-loading-bar" class="hidden fixed top-0 left-0 right-0 h-1 bg-blue-600 animate-pulse z-50"></div>
+
+<header class="bg-white border-b border-slate-200 px-6 lg:px-8 py-3 shrink-0 space-y-3">
+    <!-- Fila 1: Breadcrumb, Título y Exportaciones -->
+    <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-col">
+            <nav class="flex items-center gap-1.5 text-[11px] font-semibold text-slate-400 mb-1" aria-label="Breadcrumb">
+                {% for label, href in breadcrumbs %}
+                {% if not loop.first %}
+                <i class="ph ph-caret-right text-[10px]"></i>
+                {% endif %}
+                {% if href %}
+                <a href="{{ href }}{% if params_inicio or params_fin %}{% if '?' in href %}&{% else %}?{% endif %}inicio={{ params_inicio }}&fin={{ params_fin }}{% if params_hora_inicio %}&hora_inicio={{ params_hora_inicio }}{% endif %}{% if params_hora_fin %}&hora_fin={{ params_hora_fin }}{% endif %}{% endif %}"
+                    class="hover:text-blue-600 transition-colors">{{ label }}</a>
+                {% else %}
+                <span class="text-slate-700 font-bold">{{ label }}</span>
+                {% endif %}
+                {% endfor %}
+            </nav>
+            <div class="flex items-center gap-2.5 flex-wrap">
+                <h2 class="text-lg font-bold text-slate-800 leading-tight">{{ titulo_detalle }}</h2>
+                <span class="text-[11px] font-semibold text-slate-500 bg-slate-100 px-2.5 py-0.5 rounded-full">{{ subtitulo_detalle }}</span>
+            </div>
+            <span class="text-xs text-blue-600 font-bold uppercase tracking-wide mt-0.5">{{ filtro_label }}</span>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2">
+            <a href="/admin/{% if params_inicio or params_fin %}?inicio={{ params_inicio }}&fin={{ params_fin }}{% if params_hora_inicio %}&hora_inicio={{ params_hora_inicio }}{% endif %}{% if params_hora_fin %}&hora_fin={{ params_hora_fin }}{% endif %}{% endif %}"
+                onclick="mostrarBarraCargaDetalle()"
+                class="flex items-center gap-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-2 rounded-lg text-xs font-bold uppercase transition-colors">
+                <i class="ph ph-arrow-left text-base"></i> Volver al Resumen
+            </a>
+            <button type="button" onclick="exportarDetalleCSV()" title="Descarga ligera en formato CSV"
+                class="flex items-center gap-1.5 bg-slate-700 text-white px-3 py-2 rounded-lg text-xs font-bold uppercase hover:bg-slate-600 transition-colors shadow-sm">
+                <i class="ph ph-file-csv text-base"></i> CSV
+            </button>
+            <button type="button" onclick="exportarDetalleExcel()"
+                class="flex items-center gap-1.5 bg-emerald-600 text-white px-3 py-2 rounded-lg text-xs font-bold uppercase hover:bg-emerald-500 transition-colors shadow-sm">
+                <i class="ph ph-file-xls text-base"></i> Excel
+            </button>
+            <button type="button" onclick="imprimirDetallePDF()"
+                class="flex items-center gap-1.5 bg-rose-600 text-white px-3 py-2 rounded-lg text-xs font-bold uppercase hover:bg-rose-500 transition-colors shadow-sm">
+                <i class="ph ph-printer text-base"></i> Imprimir PDF
+            </button>
+        </div>
+    </div>
+
+    <!-- Fila 2: Filtros propios del detalle -->
+    <form id="detalle-filtro-form" method="GET" action="/admin/detalle"
+        class="flex flex-wrap items-center gap-2 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5 text-xs">
+        {% if params_sede %}<input type="hidden" name="sede" value="{{ params_sede }}">{% endif %}
+        {% if params_piso %}<input type="hidden" name="piso" value="{{ params_piso }}">{% endif %}
+        {% if params_sala_id %}<input type="hidden" name="sala_id" value="{{ params_sala_id }}">{% endif %}
+        <input type="hidden" name="per_page" value="{{ params_per_page }}">
+
+        <div class="flex items-center gap-1">
+            <i class="ph ph-calendar-blank text-slate-400"></i>
+            <input type="date" name="inicio" value="{{ params_inicio }}" aria-label="Fecha inicio"
+                class="bg-transparent border-none text-xs text-slate-700 focus:ring-0 outline-none cursor-pointer py-1">
+            <span class="text-slate-400">al</span>
+            <input type="date" name="fin" value="{{ params_fin }}" aria-label="Fecha fin"
+                class="bg-transparent border-none text-xs text-slate-700 focus:ring-0 outline-none cursor-pointer py-1">
+        </div>
+
+        <div class="flex items-center gap-1 border-l border-slate-200 pl-2">
+            <span class="text-slate-400 font-semibold">Hora:</span>
+            <input type="time" name="hora_inicio" value="{{ params_hora_inicio }}" aria-label="Hora inicio"
+                class="bg-transparent border-none text-xs text-slate-700 focus:ring-0 outline-none cursor-pointer py-1">
+            <span class="text-slate-400">-</span>
+            <input type="time" name="hora_fin" value="{{ params_hora_fin }}" aria-label="Hora fin"
+                class="bg-transparent border-none text-xs text-slate-700 focus:ring-0 outline-none cursor-pointer py-1">
+        </div>
+
+        <div class="flex items-center gap-1 border-l border-slate-200 pl-2">
+            <label for="det-turno" class="text-slate-400 font-semibold">Turno:</label>
+            <select id="det-turno" name="turno"
+                class="bg-white border border-slate-200 rounded-md text-xs text-slate-700 px-2 py-1 outline-none focus:border-blue-400 cursor-pointer">
+                {% for op in turnos_opciones %}
+                <option value="{{ op }}" {% if params_turno == op %}selected{% endif %}>{{ op }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="flex items-center gap-1 border-l border-slate-200 pl-2">
+            <label for="det-tipo" class="text-slate-400 font-semibold">Perfil:</label>
+            <select id="det-tipo" name="tipo_usuario"
+                class="bg-white border border-slate-200 rounded-md text-xs text-slate-700 px-2 py-1 outline-none focus:border-blue-400 cursor-pointer">
+                {% for op in tipos_usuario_opciones %}
+                <option value="{{ op }}" {% if params_tipo_usuario == op %}selected{% endif %}>{{ op }}</option>
+                {% endfor %}
+            </select>
+        </div>
+
+        <div class="flex items-center gap-1 ml-auto">
+            <button type="submit"
+                class="bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs uppercase px-3 py-1.5 rounded-md transition-colors flex items-center gap-1">
+                <i class="ph ph-funnel text-sm"></i> Aplicar
+            </button>
+        </div>
+    </form>
+</header>
+
+<div class="flex-1 overflow-y-auto p-6 space-y-6">
+
+    <!-- 4 TARJETAS KPI -->
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- KPI 1: Total Ingresos + Comparativo -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+                <p class="text-xs font-bold text-slate-400 uppercase">Total Ingresos</p>
+                <span class="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center">
+                    <i class="ph-fill ph-sign-in text-lg"></i>
+                </span>
+            </div>
+            <h3 class="text-3xl font-black text-slate-800 mt-2">{{ total }}</h3>
+            <div class="mt-2 text-[11px]">
+                {% if comp.get('disponible') %}
+                {% set dpct = comp.get('delta_pct') %}
+                <span class="font-bold {% if dpct >= 0 %}text-emerald-600{% else %}text-rose-600{% endif %}">
+                    {% if dpct >= 0 %}+{% endif %}{{ dpct }}%
+                </span>
+                <span class="text-slate-400">vs. {{ comp.get('etiqueta') }} ({{ comp.get('anterior') }})</span>
+                {% elif comp.get('etiqueta') %}
+                <span class="text-slate-400">Sin referencia previa en {{ comp.get('etiqueta') }} (0)</span>
+                {% else %}
+                <span class="text-slate-400">Sin periodo comparativo</span>
+                {% endif %}
+            </div>
+        </div>
+
+        <!-- KPI 2: Usuarios Únicos -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+                <p class="text-xs font-bold text-slate-400 uppercase">Usuarios Únicos</p>
+                <span class="w-8 h-8 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center">
+                    <i class="ph-fill ph-users text-lg"></i>
+                </span>
+            </div>
+            <h3 class="text-3xl font-black text-slate-800 mt-2">{{ unicos }}</h3>
+            <p class="mt-2 text-[11px] text-slate-400">Personas distintas identificadas en el periodo</p>
+        </div>
+
+        <!-- KPI 3: Reingresos / Recurrencia -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+                <p class="text-xs font-bold text-slate-400 uppercase">Reingresos</p>
+                <span class="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 flex items-center justify-center">
+                    <i class="ph-fill ph-arrows-clockwise text-lg"></i>
+                </span>
+            </div>
+            <h3 class="text-3xl font-black text-slate-800 mt-2">{{ reingresos }}</h3>
+            <p class="mt-2 text-[11px] text-slate-400">
+                {% if unicos > 0 %}Promedio: <strong class="text-slate-600">{{ promedio }}</strong> ingresos / persona{% else %}Sin actividad registrada{% endif %}
+            </p>
+        </div>
+
+        <!-- KPI 4: Hora Pico -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col justify-between">
+            <div class="flex items-center justify-between">
+                <p class="text-xs font-bold text-slate-400 uppercase">Hora Pico</p>
+                <span class="w-8 h-8 rounded-lg bg-amber-50 text-amber-600 flex items-center justify-center">
+                    <i class="ph-fill ph-clock-countdown text-lg"></i>
+                </span>
+            </div>
+            {% if pico %}
+            <h3 class="text-2xl font-black text-slate-800 mt-2">{{ pico.franja }}</h3>
+            <p class="mt-2 text-[11px] text-slate-500"><strong class="text-amber-600">{{ pico.cantidad }}</strong> ingresos en esa franja</p>
+            {% else %}
+            <h3 class="text-2xl font-black text-slate-300 mt-2">--:--</h3>
+            <p class="mt-2 text-[11px] text-slate-400">Sin registros en este periodo</p>
+            {% endif %}
+        </div>
+    </div>
+
+    <!-- DISTRIBUCIÓN POR TURNO + PERFILES -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <!-- Barra de Turnos -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <h3 class="text-xs font-bold text-slate-700 uppercase mb-3 flex items-center gap-1.5">
+                <i class="ph-fill ph-sun-horizon text-amber-500 text-base"></i> Distribución por Turno
+            </h3>
+            <div class="w-full h-3 rounded-full bg-slate-100 overflow-hidden flex mb-3">
+                <div style="width: {{ turnos_pct.get('Mañana', 0) }}%" class="bg-amber-400 transition-all" title="Mañana"></div>
+                <div style="width: {{ turnos_pct.get('Tarde', 0) }}%" class="bg-blue-600 transition-all" title="Tarde"></div>
+                <div style="width: {{ turnos_pct.get('Otro', 0) }}%" class="bg-slate-400 transition-all" title="Otro"></div>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-xs">
+                <div class="bg-amber-50/60 border border-amber-100 rounded-lg px-3 py-2">
+                    <p class="text-[10px] font-bold text-amber-700 uppercase">Mañana</p>
+                    <p class="text-base font-black text-slate-800">{{ turnos.get('Mañana', 0) }} <span class="text-[11px] font-semibold text-slate-400">({{ turnos_pct.get('Mañana', 0) }}%)</span></p>
+                </div>
+                <div class="bg-blue-50/60 border border-blue-100 rounded-lg px-3 py-2">
+                    <p class="text-[10px] font-bold text-blue-700 uppercase">Tarde</p>
+                    <p class="text-base font-black text-slate-800">{{ turnos.get('Tarde', 0) }} <span class="text-[11px] font-semibold text-slate-400">({{ turnos_pct.get('Tarde', 0) }}%)</span></p>
+                </div>
+                <div class="bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                    <p class="text-[10px] font-bold text-slate-500 uppercase">Otro</p>
+                    <p class="text-base font-black text-slate-800">{{ turnos.get('Otro', 0) }} <span class="text-[11px] font-semibold text-slate-400">({{ turnos_pct.get('Otro', 0) }}%)</span></p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Desglose por Perfiles -->
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+            <h3 class="text-xs font-bold text-slate-700 uppercase mb-3 flex items-center gap-1.5">
+                <i class="ph-fill ph-identification-badge text-blue-500 text-base"></i> Ingresos por Perfil de Usuario
+            </h3>
+            <div class="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                {% set badge_cfg = [
+                    ('Alumno', 'Alumnos', 'sky'),
+                    ('Egresado', 'Egresados', 'emerald'),
+                    ('Docente', 'Docentes', 'indigo'),
+                    ('Administrativo', 'Admin.', 'purple'),
+                    ('Visitante', 'Externos', 'orange')
+                ] %}
+                {% for key, label, color in badge_cfg %}
+                <button type="button" onclick="filtrarPorPerfilDetalle('{{ key }}')"
+                    class="text-left bg-{{ color }}-50/60 hover:bg-{{ color }}-100/80 border border-{{ color }}-100 rounded-lg p-2.5 transition-colors cursor-pointer {% if params_tipo_usuario == key %}ring-2 ring-{{ color }}-400{% endif %}">
+                    <p class="text-[10px] font-bold text-{{ color }}-700 uppercase truncate">{{ label }}</p>
+                    <p class="text-xl font-black text-slate-800 mt-0.5">{{ perfiles.get(key, 0) }}</p>
+                </button>
+                {% endfor %}
+            </div>
+        </div>
+    </div>
+
+    <!-- DRILL-DOWN ENCADENADO DE SALAS (cuando se entra por Piso, Sede o Perfil) -->
+    {% if salas_desglose %}
+    <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200">
+        <div class="flex items-center justify-between mb-3">
+            <h3 class="text-xs font-bold text-slate-700 uppercase flex items-center gap-1.5">
+                <i class="ph-fill ph-door-open text-sky-500 text-base"></i> Desglose por Salas (clic para ver solo esa sala)
+            </h3>
+            <span class="text-[11px] text-slate-400">{{ salas_desglose | length }} sala(s) con actividad</span>
+        </div>
+        <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-3">
+            {% for s in salas_desglose %}
+            <a href="/admin/detalle?sede={{ s.sede }}&piso={{ s.piso or '' }}&sala_id={{ s.sala_id }}{% if params_inicio %}&inicio={{ params_inicio }}{% endif %}{% if params_fin %}&fin={{ params_fin }}{% endif %}{% if params_hora_inicio %}&hora_inicio={{ params_hora_inicio }}{% endif %}{% if params_hora_fin %}&hora_fin={{ params_hora_fin }}{% endif %}{% if params_turno != 'Todos' %}&turno={{ params_turno }}{% endif %}{% if params_tipo_usuario != 'Todos' %}&tipo_usuario={{ params_tipo_usuario }}{% endif %}"
+                class="group bg-sky-50/40 hover:bg-sky-50 border border-sky-100 hover:border-sky-300 rounded-lg p-3.5 transition-all flex flex-col justify-between">
+                <div class="flex items-start justify-between gap-1">
+                    <div>
+                        <p class="text-[10px] font-bold text-sky-700 uppercase leading-tight">{{ s.nombre }}</p>
+                        <p class="text-[10px] text-slate-400 mt-0.5">{{ s.sede }}{% if s.piso %} · Piso {{ s.piso }}{% endif %}</p>
+                    </div>
+                    <i class="ph ph-arrow-up-right text-xs text-sky-400 group-hover:text-sky-700 shrink-0"></i>
+                </div>
+                <div class="mt-2 flex items-baseline justify-between">
+                    <span class="text-2xl font-black text-slate-800">{{ s.cantidad }}</span>
+                    <span class="text-[11px] font-bold text-sky-700 bg-sky-100 px-1.5 py-0.5 rounded">{{ s.pct }}%</span>
+                </div>
+            </a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- EVOLUCIÓN DIARIA (EN RANGOS MULTI-DÍA) -->
+    {% if data_dias %}
+    <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col overflow-hidden">
+        <div class="flex items-center justify-between mb-3 shrink-0">
+            <h3 class="text-sm font-bold text-slate-700 flex items-center gap-1.5">
+                <i class="ph-fill ph-calendar-dots text-blue-500 text-base"></i> Evolución Diaria de Ingresos
+            </h3>
+            <span class="text-[11px] text-slate-400">{{ labels_dias | length }} día(s) con actividad</span>
+        </div>
+        <div class="relative h-56 w-full overflow-hidden">
+            <canvas id="detChartDias"></canvas>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- GRÁFICOS PROPIOS DEL DETALLE -->
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col overflow-hidden">
+            <h3 class="text-sm font-bold text-slate-700 mb-3 shrink-0">Afluencia por Hora</h3>
+            <div class="relative h-60 w-full overflow-hidden">
+                <canvas id="detChartHoras" class="{% if not detalle.get('chart_horas_values') %}hidden{% endif %}"></canvas>
+                <div class="{% if detalle.get('chart_horas_values') %}hidden{% endif %} absolute inset-0 flex flex-col items-center justify-center text-center text-slate-400 bg-slate-50/70 rounded-lg border border-dashed border-slate-200 p-4">
+                    <i class="ph ph-chart-line text-3xl text-slate-300 mb-2"></i>
+                    <p class="text-xs font-semibold text-slate-500">Sin ingresos por hora para este detalle</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-white p-5 rounded-xl shadow-sm border border-slate-200 flex flex-col overflow-hidden">
+            <h3 class="text-sm font-bold text-slate-700 mb-3 shrink-0">Top Orígenes / Escuelas</h3>
+            <div class="relative h-60 w-full overflow-hidden">
+                <canvas id="detChartOrigenes" class="{% if not detalle.get('chart_escuelas_values') %}hidden{% endif %}"></canvas>
+                <div class="{% if detalle.get('chart_escuelas_values') %}hidden{% endif %} absolute inset-0 flex flex-col items-center justify-center text-center text-slate-400 bg-slate-50/70 rounded-lg border border-dashed border-slate-200 p-4">
+                    <i class="ph ph-chart-donut text-3xl text-slate-300 mb-2"></i>
+                    <p class="text-xs font-semibold text-slate-500">Sin distribución de orígenes para mostrar</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- TABLA PAGINADA COMPLETA CON BUSCADOR -->
+    <div class="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
+        <div class="px-6 py-4 border-b border-slate-100 flex flex-wrap justify-between items-center gap-3">
+            <div>
+                <h3 class="font-bold text-slate-800">Registro Detallado de Ingresos</h3>
+                <p class="text-xs text-slate-400">Mostrando {{ registros | length }} de {{ total_filtrado }} registros{% if params_q %} (búsqueda: "{{ params_q }}"){% endif %}</p>
+            </div>
+
+            <form method="GET" action="/admin/detalle" class="flex flex-wrap items-center gap-2">
+                {% if params_sede %}<input type="hidden" name="sede" value="{{ params_sede }}">{% endif %}
+                {% if params_piso %}<input type="hidden" name="piso" value="{{ params_piso }}">{% endif %}
+                {% if params_sala_id %}<input type="hidden" name="sala_id" value="{{ params_sala_id }}">{% endif %}
+                {% if params_inicio %}<input type="hidden" name="inicio" value="{{ params_inicio }}">{% endif %}
+                {% if params_fin %}<input type="hidden" name="fin" value="{{ params_fin }}">{% endif %}
+                {% if params_hora_inicio %}<input type="hidden" name="hora_inicio" value="{{ params_hora_inicio }}">{% endif %}
+                {% if params_hora_fin %}<input type="hidden" name="hora_fin" value="{{ params_hora_fin }}">{% endif %}
+                {% if params_turno != 'Todos' %}<input type="hidden" name="turno" value="{{ params_turno }}">{% endif %}
+                {% if params_tipo_usuario != 'Todos' %}<input type="hidden" name="tipo_usuario" value="{{ params_tipo_usuario }}">{% endif %}
+
+                <div class="relative">
+                    <i class="ph ph-magnifying-glass absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400 text-sm"></i>
+                    <input type="text" id="input-busqueda-detalle" name="q" value="{{ params_q }}"
+                        placeholder="Buscar nombre, DNI, código u origen…"
+                        class="pl-8 pr-3 py-1.5 text-xs border border-slate-200 rounded-lg bg-slate-50 focus:bg-white focus:border-blue-400 outline-none w-60">
+                </div>
+
+                <select name="per_page" onchange="this.form.submit()"
+                    class="text-xs border border-slate-200 rounded-lg bg-white px-2 py-1.5 text-slate-600 outline-none">
+                    {% for sz in [25, 50, 100] %}
+                    <option value="{{ sz }}" {% if params_per_page == sz %}selected{% endif %}>{{ sz }} / pág.</option>
+                    {% endfor %}
+                </select>
+
+                <button type="submit"
+                    class="bg-slate-800 hover:bg-slate-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg transition-colors">
+                    Buscar
+                </button>
+            </form>
+        </div>
+
+        <div class="overflow-x-auto">
+            <table class="w-full text-left">
+                <thead class="bg-slate-50 text-[11px] uppercase text-slate-400 font-bold">
+                    <tr>
+                        <th class="px-5 py-3">Fecha / Hora</th>
+                        <th class="px-5 py-3">Usuario</th>
+                        <th class="px-5 py-3">Documento / Código</th>
+                        <th class="px-5 py-3">Origen / Escuela</th>
+                        <th class="px-5 py-3 text-center">Turno</th>
+                        <th class="px-5 py-3 text-center">Ubicación</th>
+                    </tr>
+                </thead>
+                <tbody class="divide-y divide-slate-100 text-sm">
+                    {% if registros %}
+                    {% for r in registros %}
+                    <tr class="hover:bg-slate-50/70 transition-colors">
+                        <td class="px-5 py-3 text-slate-500 whitespace-nowrap">
+                            <span class="block text-xs font-bold text-slate-400">{{ r.fecha }}</span>
+                            <span class="font-mono text-[13px] text-slate-700">{{ r.hora }}</span>
+                        </td>
+                        <td class="px-5 py-3 font-medium text-slate-800">
+                            {{ r.nombre }}
+                            {% if r.tipo == 'Visitante' %}<span class="text-[10px] bg-orange-100 text-orange-700 font-bold px-1.5 py-0.5 rounded ml-1">EXT</span>{% endif %}
+                            {% if r.tipo == 'Administrativo' %}<span class="text-[10px] bg-purple-100 text-purple-700 font-bold px-1.5 py-0.5 rounded ml-1">ADM</span>{% endif %}
+                            {% if r.tipo == 'Docente' %}<span class="text-[10px] bg-indigo-100 text-indigo-700 font-bold px-1.5 py-0.5 rounded ml-1">DOC</span>{% endif %}
+                            {% if r.tipo == 'Alumno' %}<span class="text-[10px] bg-sky-100 text-sky-700 font-bold px-1.5 py-0.5 rounded ml-1">ALU</span>{% endif %}
+                            {% if r.tipo == 'Egresado' %}<span class="text-[10px] bg-emerald-100 text-emerald-700 font-bold px-1.5 py-0.5 rounded ml-1">EGR</span>{% endif %}
+                        </td>
+                        <td class="px-5 py-3 text-xs font-mono text-slate-500">
+                            {% if r.codigo %}<div>{{ r.codigo }}</div>{% endif %}
+                            {% if r.dni %}<div class="text-slate-400">DNI: {{ r.dni }}</div>{% endif %}
+                            {% if not r.codigo and not r.dni %}<span class="text-slate-300">—</span>{% endif %}
+                        </td>
+                        <td class="px-5 py-3 text-slate-500 text-xs">{{ r.origen or '—' }}</td>
+                        <td class="px-5 py-3 text-center">
+                            <span class="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full {% if r.turno == 'Mañana' %}bg-amber-50 text-amber-700{% elif r.turno == 'Tarde' %}bg-blue-50 text-blue-700{% else %}bg-slate-100 text-slate-500{% endif %}">
+                                {{ r.turno }}
+                            </span>
+                        </td>
+                        <td class="px-5 py-3 text-center text-xs">
+                            <span class="font-bold text-slate-700">{{ r.sede }}</span>
+                            {% if r.sala and r.sala != 'N/A' %}
+                            <span class="block text-[10px] text-sky-600 font-semibold uppercase">{{ r.sala }}{% if r.piso %} (P{{ r.piso }}){% endif %}</span>
+                            {% elif r.piso %}
+                            <span class="block text-[10px] text-slate-400">Piso {{ r.piso }}</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                    {% else %}
+                    <tr>
+                        <td colspan="6" class="px-6 py-10 text-center text-slate-400">
+                            <i class="ph ph-magnifying-glass text-3xl text-slate-300 mb-1"></i>
+                            <p class="text-xs font-semibold text-slate-500">No se encontraron ingresos para estos criterios.</p>
+                        </td>
+                    </tr>
+                    {% endif %}
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Paginación -->
+        {% if total_pages > 1 %}
+        <div class="px-6 py-3 bg-slate-50 border-t border-slate-100 flex items-center justify-between text-xs">
+            <span class="text-slate-500">Página <strong>{{ page }}</strong> de <strong>{{ total_pages }}</strong> ({{ total_filtrado }} registros)</span>
+            <div class="flex items-center gap-1.5">
+                {% if page > 1 %}
+                <button type="button" onclick="irAPaginaDetalle({{ page - 1 }})"
+                    class="px-3 py-1.5 rounded-md bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 font-bold">← Anterior</button>
+                {% endif %}
+                {% if page < total_pages %}
+                <button type="button" onclick="irAPaginaDetalle({{ page + 1 }})"
+                    class="px-3 py-1.5 rounded-md bg-white border border-slate-200 text-slate-600 hover:bg-slate-100 font-bold">Siguiente →</button>
+                {% endif %}
+            </div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+    document.addEventListener("DOMContentLoaded", function () {
+        const labelsHoras = {{ detalle.get('chart_horas_labels', []) | tojson | safe }};
+        const dataHoras = {{ detalle.get('chart_horas_values', []) | tojson | safe }};
+        const labelsOrig = {{ detalle.get('chart_escuelas_labels', []) | tojson | safe }};
+        const dataOrig = {{ detalle.get('chart_escuelas_values', []) | tojson | safe }};
+        const labelsDias = {{ detalle.get('chart_dias_labels', []) | tojson | safe }};
+        const dataDias = {{ detalle.get('chart_dias_values', []) | tojson | safe }};
+
+        const ctxD = document.getElementById('detChartDias');
+        if (ctxD && dataDias.length > 0) {
+            new Chart(ctxD, {
+                type: 'bar',
+                data: {
+                    labels: labelsDias,
+                    datasets: [{
+                        label: 'Ingresos por día',
+                        data: dataDias,
+                        backgroundColor: 'rgba(37, 99, 235, 0.78)',
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true, ticks: { stepSize: 1, precision: 0 } } }
+                }
+            });
+        }
+
+        const ctxH = document.getElementById('detChartHoras');
+        if (ctxH && dataHoras.length > 0) {
+            new Chart(ctxH, {
+                type: 'bar',
+                data: {
+                    labels: labelsHoras,
+                    datasets: [{
+                        label: 'Ingresos',
+                        data: dataHoras,
+                        backgroundColor: 'rgba(37, 99, 235, 0.78)',
+                        borderRadius: 6
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: { y: { beginAtZero: true, ticks: { stepSize: 1, precision: 0 } } }
+                }
+            });
+        }
+
+        const ctxO = document.getElementById('detChartOrigenes');
+        if (ctxO && dataOrig.length > 0) {
+            new Chart(ctxO, {
+                type: 'doughnut',
+                data: {
+                    labels: labelsOrig,
+                    datasets: [{
+                        data: dataOrig,
+                        backgroundColor: ['#2563eb', '#f97316', '#10b981', '#8b5cf6', '#f43f5e', '#14b8a6', '#eab308', '#64748b'],
+                        borderWidth: 2
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '62%',
+                    plugins: {
+                        legend: {
+                            position: 'right',
+                            labels: { boxWidth: 11, padding: 12, font: { size: 11 } }
+                        }
+                    }
+                }
+            });
+        }
+    });
+
+    function construirQueryDetalleActual(extra) {
+        const qs = new URLSearchParams(window.location.search);
+        const qInput = document.getElementById('input-busqueda-detalle');
+        if (qInput && qInput.value.trim()) {
+            qs.set('q', qInput.value.trim());
+        }
+        Object.entries(extra || {}).forEach(([k, v]) => {
+            if (v === null || v === undefined || v === '') qs.delete(k);
+            else qs.set(k, String(v));
+        });
+        return qs.toString();
+    }
+
+    function filtrarPorPerfilDetalle(perfil) {
+        const qs = new URLSearchParams(window.location.search);
+        if (qs.get('tipo_usuario') === perfil) {
+            qs.delete('tipo_usuario');
+        } else {
+            qs.set('tipo_usuario', perfil);
+        }
+        qs.delete('page');
+        window.location.href = '/admin/detalle' + (qs.toString() ? '?' + qs.toString() : '');
+    }
+
+    function irAPaginaDetalle(nuevaPagina) {
+        const qs = construirQueryDetalleActual({ page: nuevaPagina });
+        window.location.href = '/admin/detalle?' + qs;
+    }
+
+    function mostrarBarraCargaDetalle() {
+        setTimeout(() => {
+            const bar = document.getElementById('nav-loading-bar');
+            if (bar) bar.classList.remove('hidden');
+        }, 180);
+    }
+
+    function exportarDetalleCSV() {
+        const qs = construirQueryDetalleActual({ page: null, per_page: null });
+        window.location.href = '/admin/exportar_ingresos_csv' + (qs ? '?' + qs : '');
+    }
+
+    function exportarDetalleExcel() {
+        const qs = construirQueryDetalleActual({ page: null, per_page: null });
+        window.location.href = '/admin/exportar_ingresos_excel' + (qs ? '?' + qs : '');
+    }
+
+    function imprimirDetallePDF() {
+        const qs = construirQueryDetalleActual({ page: null, per_page: null });
+        window.open('/admin/imprimir_reporte' + (qs ? '?' + qs : ''), '_blank');
+    }
+</script>
+{% endblock %}

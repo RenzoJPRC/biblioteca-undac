@@ -132,6 +132,26 @@ def validar_autenticacion_terminal(req):
     return False, None, None, 'Terminal u operador no autenticado. Requiere sesión autorizada o cabecera X-Terminal-Token válida.', 401
 
 
+def extraer_datos_sala(fila):
+    """
+    Extrae (SalaID, NombreSala, Piso, Sede) de una fila proveniente de:
+    SELECT SalaID, NombreSala, Piso, Sede FROM Salas WHERE Activo = 1 ...
+
+    Garantiza compatibilidad dual sin alterar el driver global:
+    - pyodbc.Row: acceso por atributos (.SalaID, .NombreSala, .Piso, .Sede) o por índice.
+    - pymssql (tuple/list): tuplas indexadas (0: SalaID, 1: NombreSala, 2: Piso, 3: Sede).
+    - dict: acceso por claves de diccionario.
+    """
+    if hasattr(fila, 'SalaID') and hasattr(fila, 'NombreSala') and hasattr(fila, 'Piso') and hasattr(fila, 'Sede'):
+        return fila.SalaID, fila.NombreSala, fila.Piso, fila.Sede
+    elif isinstance(fila, (tuple, list)) and len(fila) >= 4:
+        return fila[0], fila[1], fila[2], fila[3]
+    elif isinstance(fila, dict):
+        return fila.get('SalaID'), fila.get('NombreSala'), fila.get('Piso'), fila.get('Sede')
+    else:
+        return fila[0], fila[1], fila[2], fila[3]
+
+
 @ingreso_bp.route('/')
 def index():
     conn = None
@@ -145,13 +165,14 @@ def index():
         
         salas_agrupadas = {}
         for s in salas_db:
-            if s.Sede not in salas_agrupadas:
-                salas_agrupadas[s.Sede] = {}
-            if s.Piso not in salas_agrupadas[s.Sede]:
-                salas_agrupadas[s.Sede][s.Piso] = []
-            salas_agrupadas[s.Sede][s.Piso].append({
-                'SalaID': s.SalaID,
-                'NombreSala': s.NombreSala
+            sala_id, nombre_sala, piso, sede = extraer_datos_sala(s)
+            if sede not in salas_agrupadas:
+                salas_agrupadas[sede] = {}
+            if piso not in salas_agrupadas[sede]:
+                salas_agrupadas[sede][piso] = []
+            salas_agrupadas[sede][piso].append({
+                'SalaID': sala_id,
+                'NombreSala': nombre_sala
             })
             
         return render_template('index.html', salas_agrupadas=salas_agrupadas)
@@ -239,17 +260,30 @@ def ingreso_sala(sala_id):
         cursor.execute("SELECT NombreSala, Piso, Sede, Activo FROM Salas WHERE SalaID = ?", (sala_id,))
         row = cursor.fetchone()
         
-        if not row or not row.Activo:
+        if not row:
+            return "ERROR: Sala inactiva o no registrada en el sistema. Contacte Administración.", 404
+
+        # Compatibilidad dual con pyodbc.Row y tuplas pymssql
+        if hasattr(row, 'NombreSala') and hasattr(row, 'Piso') and hasattr(row, 'Sede') and hasattr(row, 'Activo'):
+            nombre_sala, piso, sede_sala, activo = row.NombreSala, row.Piso, row.Sede, row.Activo
+        elif isinstance(row, (tuple, list)) and len(row) >= 4:
+            nombre_sala, piso, sede_sala, activo = row[0], row[1], row[2], row[3]
+        elif isinstance(row, dict):
+            nombre_sala, piso, sede_sala, activo = row.get('NombreSala'), row.get('Piso'), row.get('Sede'), row.get('Activo')
+        else:
+            nombre_sala, piso, sede_sala, activo = row[0], row[1], row[2], row[3]
+
+        if not activo:
             return "ERROR: Sala inactiva o no registrada en el sistema. Contacte Administración.", 404
 
         # Validar permisos de sede para rol Supervisor
         if admin_user and session.get('admin_rol') == 'Supervisor':
             sede_supervisor = session.get('admin_sede')
-            if not sede_supervisor or not str(sede_supervisor).strip() or not row.Sede or str(row.Sede).strip().lower() != str(sede_supervisor).strip().lower():
+            if not sede_supervisor or not str(sede_supervisor).strip() or not sede_sala or str(sede_sala).strip().lower() != str(sede_supervisor).strip().lower():
                 return f"""
                 <div style='font-family: sans-serif; padding: 40px; text-align: center;'>
                     <h1 style='color: #dc2626;'>Acceso Denegado</h1>
-                    <p>El operador supervisor de la sede <b>{sede_supervisor}</b> no tiene permisos para operar salas de la sede <b>{row.Sede}</b>.</p>
+                    <p>El operador supervisor de la sede <b>{sede_supervisor}</b> no tiene permisos para operar salas de la sede <b>{sede_sala}</b>.</p>
                     <a href='/admin/dashboard' style='color: #2563eb;'>Volver al Panel</a>
                 </div>
                 """, 403
@@ -259,12 +293,12 @@ def ingreso_sala(sala_id):
         if not token_header:
             session.permanent = True
             session['terminal_sala_id'] = sala_id
-            session['terminal_sede'] = row.Sede
+            session['terminal_sede'] = sede_sala
             session['terminal_operador'] = session.get('admin_user')
             session['terminal_rol'] = session.get('admin_rol')
             session['escaneo_autorizado'] = True
             session['escaneo_sala_id'] = sala_id
-            session['escaneo_sede'] = row.Sede
+            session['escaneo_sede'] = sede_sala
             session.modified = True
             
         contador_inicial = 0
@@ -282,9 +316,9 @@ def ingreso_sala(sala_id):
             
         return render_template('ingreso.html', 
                                sala_id=sala_id, 
-                               nombre_sala=row.NombreSala, 
-                               piso=row.Piso, 
-                               sede=row.Sede,
+                               nombre_sala=nombre_sala, 
+                               piso=piso, 
+                               sede=sede_sala,
                                contador_inicial=contador_inicial)
     except Exception as e:
         print(f"[INGRESO SALA ERROR] Fallo: {type(e).__name__}")
@@ -361,9 +395,14 @@ def filial(sede):
             </div>
             """, 404
             
-        sala_id = row.SalaID
-        nombre_sala = row.NombreSala
-        piso = row.Piso
+        if hasattr(row, 'SalaID') and hasattr(row, 'NombreSala') and hasattr(row, 'Piso'):
+            sala_id, nombre_sala, piso = row.SalaID, row.NombreSala, row.Piso
+        elif isinstance(row, (tuple, list)) and len(row) >= 3:
+            sala_id, nombre_sala, piso = row[0], row[1], row[2]
+        elif isinstance(row, dict):
+            sala_id, nombre_sala, piso = row.get('SalaID'), row.get('NombreSala'), row.get('Piso')
+        else:
+            sala_id, nombre_sala, piso = row[0], row[1], row[2]
 
         session.permanent = True
         session['terminal_sala_id'] = sala_id
@@ -491,6 +530,12 @@ def procesar_ingreso():
             return jsonify({'status': 'error', 'msg': 'Acceso denegado: el supervisor no tiene permisos para operar salas de esta sede'}), 403
 
     res = registrar_ingreso_general(codigo_str, sala_id_efectiva, sede=sede_real)
+    try:
+        if isinstance(res, dict) and res.get('status') == 'success':
+            from utils.queries_dashboard import invalidar_cache_dashboard
+            invalidar_cache_dashboard()
+    except Exception:
+        pass
     return jsonify(res)
 
 
